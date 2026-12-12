@@ -146,19 +146,17 @@ module.exports = async (req, res) => {
       } catch (e) {}
     }
 
-    // --- INVENTORY & AVATAR (FILTER FIX) ---
     const invHeaders = type === 'cookie' ? headers : {};
     
     try {
-      const inv = await fetch('https://inventory.roblox.com/v2/users/' + userId + '/inventory?assetTypes=Hat,Face,Neck,Shoulder,Front,Back,Waist,Hair&limit=100', { headers: invHeaders });
+      const types = "Asset,GamePass,Badge,Hat,Hair,Face,Neck,Shoulder,Front,Back,Waist,TShirt,Shirt,Pants,Emote,Bundle";
+      const inv = await fetch(`https://inventory.roblox.com/v2/users/${userId}/inventory?assetTypes=${types}&limit=100`, { headers: invHeaders });
       if (inv.ok) {
         const invData = await inv.json();
         const items = invData.data || [];
-        
-        const counts = { Hat: 0, Hair: 0, Face: 0, Neck: 0, Shoulder: 0, Front: 0, Back: 0, Waist: 0 };
+        const counts = { Hat: 0, Hair: 0, Face: 0, Neck: 0, Shoulder: 0, Front: 0, Back: 0, Waist: 0, TShirt: 0, Shirt: 0, Pants: 0, Asset: 0, Bundle: 0 };
         items.forEach(i => { if(counts[i.assetType] !== undefined) counts[i.assetType]++; });
         result.invSummary = counts;
-
         const assetIds = items.map(i => i.assetId);
         let thumbs = {};
         if (assetIds.length > 0) {
@@ -177,11 +175,8 @@ module.exports = async (req, res) => {
       const av = await fetch('https://avatar.roblox.com/v1/users/' + userId + '/avatar', { headers: invHeaders });
       if (av.ok) {
         const avData = await av.json();
-        
-        // FILTER KETAT: Cuma ambil Accessory, buang BodyParts & Animation
-        const validTypes = ['Hat', 'Hair', 'Face', 'Neck', 'Shoulder', 'Front', 'Back', 'Waist', 'SpecialFX'];
+        const validTypes = ['Hat', 'Hair', 'Face', 'Neck', 'Shoulder', 'Front', 'Back', 'Waist', 'SpecialFX', 'TShirt', 'Shirt', 'Pants'];
         const assets = (avData.assets || []).filter(a => a.assetType && validTypes.includes(a.assetType.name));
-        
         wearingAssetIds = assets.map(a => a.id);
         
         let thumbs = {};
@@ -192,11 +187,9 @@ module.exports = async (req, res) => {
             trd.data.forEach(d => thumbs[d.targetId] = d.imageUrl);
           }
         }
-
         result.wearing = assets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '', price: 0 }));
         result.specialFx = assets.filter(a => a.assetType && a.assetType.name === 'SpecialFX').map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '' }));
         
-        // Filter Animasi (Khusus masuk ke tab animasi)
         const animAssets = (avData.assets || []).filter(a => a.assetType && a.assetType.name.includes('Animation'));
         if (animAssets.length > 0) {
           const animIds = animAssets.map(a => a.id);
@@ -211,51 +204,53 @@ module.exports = async (req, res) => {
       }
     } catch (e) {}
 
+    // HARGA WEARING (Satu per satu)
     if (wearingAssetIds.length > 0) {
-       try {
-         const dResp = await fetch('https://economy.roblox.com/v1/assets/' + wearingAssetIds.join(',') + '/details');
-         if (dResp.ok) {
-            const dData = await dResp.json();
-            result.wearing = result.wearing.map(w => {
-               const detail = dData.find(d => d.assetId === w.id);
-               const price = detail && detail.priceInRobux ? detail.priceInRobux : (detail && detail.lowestPrice ? detail.lowestPrice : 0);
-               result.wearingValue += price;
-               return { ...w, price };
-            });
-         }
-       } catch(e) {}
+       for(let i=0; i<wearingAssetIds.length; i++) {
+         try {
+           const dResp = await fetch('https://economy.roblox.com/v1/assets/' + wearingAssetIds[i] + '/details');
+           if (dResp.ok) {
+              const detail = await dResp.json();
+              const price = detail.PriceInRobux || detail.LowestPrice || 0;
+              const targetId = wearingAssetIds[i];
+              result.wearing = result.wearing.map(w => {
+                 if (w.id === targetId) { result.wearingValue += price; return { ...w, price }; }
+                 return w;
+              });
+           }
+         } catch(e) {}
+       }
     }
 
+    // HARGA LIMITED (Satu per satu)
     try {
       const lim = await fetch('https://inventory.roblox.com/v1/users/' + userId + '/assets/collectibles?limit=100&sortOrder=Desc', { headers: invHeaders });
       if (lim.ok) {
         const limData = await lim.json();
         const items = limData.data || [];
-        const assetIds = items.map(i => i.assetId);
-        let thumbs = {};
-        let prices = {};
-        
-        if (assetIds.length > 0) {
-          const tr = await fetch('https://thumbnails.roblox.com/v1/assets?assetIds=' + assetIds.join(',') + '&size=150x150&format=Png');
-          if (tr.ok) {
-            const trd = await tr.json();
-            trd.data.forEach(d => thumbs[d.targetId] = d.imageUrl);
-          }
-          const pr = await fetch('https://economy.roblox.com/v1/assets/' + assetIds.join(',') + '/details');
-          if (pr.ok) {
-            const prd = await pr.json();
-            prd.forEach(p => prices[p.assetId] = p.lowestPrice || p.priceInRobux || 0);
-          }
+        for(let i=0; i<items.length; i++) {
+          const item = items[i];
+          let price = 0;
+          try {
+            const dResp = await fetch('https://economy.roblox.com/v1/assets/' + item.assetId + '/details');
+            if (dResp.ok) {
+               const detail = await dResp.json();
+               price = detail.LowestPrice || detail.PriceInRobux || 0;
+            }
+            const tr = await fetch('https://thumbnails.roblox.com/v1/assets?assetIds=' + item.assetId + '&size=150x150&format=Png');
+            let imgUrl = '';
+            if (tr.ok) {
+              const trd = await tr.json();
+              if(trd.data && trd.data[0]) imgUrl = trd.data[0].imageUrl;
+            }
+            result.rapTotal += price;
+            result.limited.push({ id: item.assetId, name: item.name, image: imgUrl, price });
+          } catch(e) {}
         }
-
-        result.limited = items.map(i => {
-          const price = prices[i.assetId] || 0;
-          result.rapTotal += price;
-          return { id: i.assetId, name: i.name, image: thumbs[i.assetId] || '', price };
-        });
       }
     } catch (e) {}
 
+    // HARGA OUTFIT (Bedah isinya, terus jumlahin)
     try {
       const out = await fetch('https://avatar.roblox.com/v1/users/' + userId + '/outfits?page=1&itemsPerPage=20', { headers: invHeaders });
       if (out.ok) {
@@ -263,6 +258,7 @@ module.exports = async (req, res) => {
         const outfits = outData.data || [];
         
         for (let o of outfits) {
+           o.price = 0;
            try {
              const oThumb = await fetch(`https://thumbnails.roblox.com/v1/users/outfits?userOutfitIds=${o.id}&size=150x150&format=Png`);
              if (oThumb.ok) {
@@ -274,18 +270,17 @@ module.exports = async (req, res) => {
              if (oDetail.ok) {
                 const od = await oDetail.json();
                 const aIds = (od.assets || []).map(a => a.id);
-                if (aIds.length > 0) {
-                   const op = await fetch('https://economy.roblox.com/v1/assets/' + aIds.join(',') + '/details');
-                   if (op.ok) {
+                
+                for(let i=0; i<aIds.length; i++) {
+                  try {
+                    const op = await fetch('https://economy.roblox.com/v1/assets/' + aIds[i] + '/details');
+                    if (op.ok) {
                       const opd = await op.json();
-                      let oPrice = 0;
-                      opd.forEach(p => { oPrice += (p.lowestPrice || p.priceInRobux || 0); });
-                      o.price = oPrice;
-                      result.outfitValue += oPrice;
-                   }
-                } else {
-                   o.price = 0;
+                      o.price += (opd.LowestPrice || opd.PriceInRobux || 0);
+                    }
+                  } catch(e) {}
                 }
+                result.outfitValue += o.price;
              }
            } catch(e) { o.price = 0; }
         }
