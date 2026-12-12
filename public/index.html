@@ -107,11 +107,13 @@ textarea { min-height: 120px; }
     <p>Full Account Intel · Cookie & Username</p>
   </div>
 
+  <!-- TAB BUTTONS -->
   <div class="tabs">
     <button id="tabBtn-refresh" class="tab active" onclick="switchTab('refresh')">Refresh Cookie</button>
     <button id="tabBtn-username" class="tab" onclick="switchTab('username')">Username Check</button>
   </div>
 
+  <!-- TAB COOKIE -->
   <div id="tab-refresh" class="panel">
     <h2>Refresh Cookie</h2>
     <label>Cookie .ROBLOSECURITY</label>
@@ -138,6 +140,7 @@ textarea { min-height: 120px; }
     <div class="result-box" id="refreshResult"></div>
   </div>
 
+  <!-- TAB USERNAME -->
   <div id="tab-username" class="panel hidden">
     <h2>Username Check</h2>
     <label>Username Roblox</label>
@@ -241,9 +244,11 @@ function renderItemGrid(title, arr, showPrice = false, totalPrice = 0) {
   return html;
 }
 
+// LOGIKA TAMPILAN COOKIE
 function buildCookieUI(data) {
   let html = `<div class="section-box">${renderProfileCard(data)}</div>`;
 
+  // Screentime
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">SCREENTIME</div><span>${data.totalScreenTime} MNT / MINGGU</span></div>`;
   const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -260,6 +265,7 @@ function buildCookieUI(data) {
   });
   html += '</div></div>';
 
+  // Spent
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">TOTAL SPENT</div><span>${data.totalSpentGames} R$</span></div>`;
   if(data.gamepasses && data.gamepasses.length > 0) {
@@ -282,6 +288,7 @@ function buildCookieUI(data) {
   }
   html += '</div>';
 
+  // Limits
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">TRANSFER LIMITS</div><span>${data.transferLimitDaily} R$ / HARI</span></div>`;
   html += '<div class="data-grid">';
@@ -289,11 +296,13 @@ function buildCookieUI(data) {
   html += `<div class="data-card"><div class="data-label">Monthly Limit</div><div class="data-value">${data.transferLimitMonthly} R$</div></div>`;
   html += '</div></div>';
 
+  // Payments
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">SAVED PAYMENTS</div><span>${data.savedPayment} METODE</span></div>`;
   if(data.savedPayment === 0) html += '<div class="empty-msg">tidak ada metode pembayaran tersimpan</div>';
   html += '</div>';
 
+  // Asset Grids
   html += renderItemGrid('WEARING', data.wearing, true, data.wearingValue);
   html += renderItemGrid('LIMITED ITEMS', data.limited, true, data.rapTotal);
   html += renderItemGrid('SPECIAL FX', data.specialFx);
@@ -303,6 +312,7 @@ function buildCookieUI(data) {
   return html;
 }
 
+// LOGIKA TAMPILAN USERNAME
 function buildUsernameUI(data) {
   let html = `<div class="section-box">${renderProfileCard(data)}</div>`;
 
