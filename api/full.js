@@ -1,5 +1,8 @@
 const fetch = require('node-fetch');
 
+// Fungsi bantuan buat jeda (anti rate-limit)
+const delay = ms => new Promise(res => setTimeout(res, ms));
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -148,6 +151,7 @@ module.exports = async (req, res) => {
 
     const invHeaders = type === 'cookie' ? headers : {};
     
+    // 1. INVENTORY SUMMARY
     try {
       const types = "Asset,GamePass,Badge,Hat,Hair,Face,Neck,Shoulder,Front,Back,Waist,TShirt,Shirt,Pants,Emote,Bundle";
       const inv = await fetch(`https://inventory.roblox.com/v2/users/${userId}/inventory?assetTypes=${types}&limit=100`, { headers: invHeaders });
@@ -157,6 +161,7 @@ module.exports = async (req, res) => {
         const counts = { Hat: 0, Hair: 0, Face: 0, Neck: 0, Shoulder: 0, Front: 0, Back: 0, Waist: 0, TShirt: 0, Shirt: 0, Pants: 0, Asset: 0, Bundle: 0 };
         items.forEach(i => { if(counts[i.assetType] !== undefined) counts[i.assetType]++; });
         result.invSummary = counts;
+
         const assetIds = items.map(i => i.assetId);
         let thumbs = {};
         if (assetIds.length > 0) {
@@ -170,48 +175,47 @@ module.exports = async (req, res) => {
       }
     } catch (e) {}
 
+    // 2. AVATAR (Wearing, FX, Anim)
     let wearingAssetIds = [];
     try {
       const av = await fetch('https://avatar.roblox.com/v1/users/' + userId + '/avatar', { headers: invHeaders });
       if (av.ok) {
         const avData = await av.json();
-        const validTypes = ['Hat', 'Hair', 'Face', 'Neck', 'Shoulder', 'Front', 'Back', 'Waist', 'SpecialFX', 'TShirt', 'Shirt', 'Pants'];
-        const assets = (avData.assets || []).filter(a => a.assetType && validTypes.includes(a.assetType.name));
-        wearingAssetIds = assets.map(a => a.id);
         
+        // PISAHIN WEARING, FX, ANIMASI
+        const validTypes = ['Hat', 'Hair', 'Face', 'Neck', 'Shoulder', 'Front', 'Back', 'Waist', 'TShirt', 'Shirt', 'Pants'];
+        const assets = (avData.assets || []).filter(a => a.assetType && validTypes.includes(a.assetType.name));
+        
+        const fxAssets = (avData.assets || []).filter(a => a.assetType && a.assetType.name === 'SpecialFX');
+        const animAssets = (avData.assets || []).filter(a => a.assetType && a.assetType.name.includes('Animation'));
+
+        // Kumpulin semua ID buat ditarik thumbnail-nya sekaligus
+        const allIds = [...assets.map(a=>a.id), ...fxAssets.map(a=>a.id), ...animAssets.map(a=>a.id)];
         let thumbs = {};
-        if (wearingAssetIds.length > 0) {
-          const tr = await fetch('https://thumbnails.roblox.com/v1/assets?assetIds=' + wearingAssetIds.join(',') + '&size=150x150&format=Png');
+        if (allIds.length > 0) {
+          const tr = await fetch('https://thumbnails.roblox.com/v1/assets?assetIds=' + allIds.join(',') + '&size=150x150&format=Png');
           if (tr.ok) {
             const trd = await tr.json();
             trd.data.forEach(d => thumbs[d.targetId] = d.imageUrl);
           }
         }
+
+        wearingAssetIds = assets.map(a => a.id);
         result.wearing = assets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '', price: 0 }));
-        result.specialFx = assets.filter(a => a.assetType && a.assetType.name === 'SpecialFX').map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '' }));
-        
-        const animAssets = (avData.assets || []).filter(a => a.assetType && a.assetType.name.includes('Animation'));
-        if (animAssets.length > 0) {
-          const animIds = animAssets.map(a => a.id);
-          const animThumb = await fetch('https://thumbnails.roblox.com/v1/assets?assetIds=' + animIds.join(',') + '&size=150x150&format=Png');
-          if (animThumb.ok) {
-             const atd = await animThumb.json();
-             const animThumbs = {};
-             atd.data.forEach(d => animThumbs[d.targetId] = d.imageUrl);
-             result.animations = animAssets.map(a => ({ id: a.id, name: a.name, image: animThumbs[a.id] || 'https://via.placeholder.com/150?text=Anim' }));
-          }
-        }
+        result.specialFx = fxAssets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '' }));
+        result.animations = animAssets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || 'https://via.placeholder.com/150?text=Anim' }));
       }
     } catch (e) {}
 
-    // HARGA WEARING (Satu per satu)
+    // 3. HARGA WEARING (Anti Rate-Limit)
     if (wearingAssetIds.length > 0) {
        for(let i=0; i<wearingAssetIds.length; i++) {
          try {
            const dResp = await fetch('https://economy.roblox.com/v1/assets/' + wearingAssetIds[i] + '/details');
            if (dResp.ok) {
               const detail = await dResp.json();
-              const price = detail.PriceInRobux || detail.LowestPrice || 0;
+              // Ambil LowestPrice (RAP) kalau ada, kalau ga ada PriceInRobux
+              const price = detail.LowestPrice || detail.PriceInRobux || 0;
               const targetId = wearingAssetIds[i];
               result.wearing = result.wearing.map(w => {
                  if (w.id === targetId) { result.wearingValue += price; return { ...w, price }; }
@@ -219,10 +223,11 @@ module.exports = async (req, res) => {
               });
            }
          } catch(e) {}
+         await delay(100); // Jeda biar ga diblokir Roblox
        }
     }
 
-    // HARGA LIMITED (Satu per satu)
+    // 4. HARGA LIMITED (Anti Rate-Limit)
     try {
       const lim = await fetch('https://inventory.roblox.com/v1/users/' + userId + '/assets/collectibles?limit=100&sortOrder=Desc', { headers: invHeaders });
       if (lim.ok) {
@@ -246,11 +251,12 @@ module.exports = async (req, res) => {
             result.rapTotal += price;
             result.limited.push({ id: item.assetId, name: item.name, image: imgUrl, price });
           } catch(e) {}
+          await delay(100);
         }
       }
     } catch (e) {}
 
-    // HARGA OUTFIT (Bedah isinya, terus jumlahin)
+    // 5. HARGA OUTFIT (Anti Rate-Limit)
     try {
       const out = await fetch('https://avatar.roblox.com/v1/users/' + userId + '/outfits?page=1&itemsPerPage=20', { headers: invHeaders });
       if (out.ok) {
@@ -279,6 +285,7 @@ module.exports = async (req, res) => {
                       o.price += (opd.LowestPrice || opd.PriceInRobux || 0);
                     }
                   } catch(e) {}
+                  await delay(100); // Jeda
                 }
                 result.outfitValue += o.price;
              }
