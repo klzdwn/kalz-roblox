@@ -248,7 +248,6 @@ function renderItemGrid(title, arr, showPrice = false, totalPrice = 0) {
 function buildCookieUI(data) {
   let html = `<div class="section-box">${renderProfileCard(data)}</div>`;
 
-  // Screentime
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">SCREENTIME</div><span>${data.totalScreenTime} MNT / MINGGU</span></div>`;
   const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -265,7 +264,6 @@ function buildCookieUI(data) {
   });
   html += '</div></div>';
 
-  // Spent
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">TOTAL SPENT</div><span>${data.totalSpentGames} R$</span></div>`;
   if(data.gamepasses && data.gamepasses.length > 0) {
@@ -288,7 +286,6 @@ function buildCookieUI(data) {
   }
   html += '</div>';
 
-  // Limits
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">TRANSFER LIMITS</div><span>${data.transferLimitDaily} R$ / HARI</span></div>`;
   html += '<div class="data-grid">';
@@ -296,13 +293,11 @@ function buildCookieUI(data) {
   html += `<div class="data-card"><div class="data-label">Monthly Limit</div><div class="data-value">${data.transferLimitMonthly} R$</div></div>`;
   html += '</div></div>';
 
-  // Payments
   html += '<div class="section-box">';
   html += `<div class="section-head"><div class="title-box">SAVED PAYMENTS</div><span>${data.savedPayment} METODE</span></div>`;
   if(data.savedPayment === 0) html += '<div class="empty-msg">tidak ada metode pembayaran tersimpan</div>';
   html += '</div>';
 
-  // Asset Grids
   html += renderItemGrid('WEARING', data.wearing, true, data.wearingValue);
   html += renderItemGrid('LIMITED ITEMS', data.limited, true, data.rapTotal);
   html += renderItemGrid('SPECIAL FX', data.specialFx);
