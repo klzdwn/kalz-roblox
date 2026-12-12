@@ -264,3 +264,120 @@ function buildCookieUI(data) {
   html += `<div class="section-head"><div class="title-box">TOTAL SPENT</div><span>${data.totalSpentGames} R$</span></div>`;
   if(data.gamepasses && data.gamepasses.length > 0) {
     data.gamepasses.forEach((g, idx) => {
+      html += '<div class="spend-item">';
+      html += `<div class="spend-rank">${idx+1}</div>`;
+      html += '<div class="spend-content">';
+      html += '<div class="spend-top">';
+      html += `<img src="${g.image || 'https://via.placeholder.com/48'}" class="spend-img">`;
+      html += `<div class="spend-title">${g.name}</div>`;
+      html += `<div class="spend-price">${g.price} R$</div>`;
+      html += '</div>';
+      html += `<div class="spend-sub">${g.purchases} purchases</div>`;
+      html += '<div class="spend-badges">';
+      g.items.forEach(it => { html += `<div class="s-badge">${it}</div>`; });
+      html += '</div></div></div>';
+    });
+  } else {
+    html += '<div class="empty-msg">tidak ada transaksi terdeteksi</div>';
+  }
+  html += '</div>';
+
+  html += '<div class="section-box">';
+  html += `<div class="section-head"><div class="title-box">TRANSFER LIMITS</div><span>${data.transferLimitDaily} R$ / HARI</span></div>`;
+  html += '<div class="data-grid">';
+  html += `<div class="data-card"><div class="data-label">Daily Limit</div><div class="data-value">${data.transferLimitDaily} R$</div></div>`;
+  html += `<div class="data-card"><div class="data-label">Monthly Limit</div><div class="data-value">${data.transferLimitMonthly} R$</div></div>`;
+  html += '</div></div>';
+
+  html += '<div class="section-box">';
+  html += `<div class="section-head"><div class="title-box">SAVED PAYMENTS</div><span>${data.savedPayment} METODE</span></div>`;
+  if(data.savedPayment === 0) html += '<div class="empty-msg">tidak ada metode pembayaran tersimpan</div>';
+  html += '</div>';
+
+  html += renderItemGrid('WEARING', data.wearing, true, data.wearingValue);
+  html += renderItemGrid('LIMITED ITEMS', data.limited, true, data.rapTotal);
+  html += renderItemGrid('SPECIAL FX', data.specialFx);
+  html += renderItemGrid('AVATAR ANIMATIONS', data.animations);
+  html += renderItemGrid('OUTFITS', data.outfits, true, data.outfitValue);
+
+  return html;
+}
+
+function buildUsernameUI(data) {
+  let html = `<div class="section-box">${renderProfileCard(data)}</div>`;
+
+  if(data.invSummary && Object.keys(data.invSummary).length > 0) {
+    let totalInv = Object.values(data.invSummary).reduce((a,b)=>a+b, 0);
+    html += '<div class="section-box">';
+    html += `<div class="section-head"><div class="title-box">INVENTORY ${totalInv}</div></div>`;
+    html += '<div class="inv-summary-grid">';
+    for(const [key, val] of Object.entries(data.invSummary)) {
+       if(val > 0) html += `<div class="inv-pill">${key.toUpperCase()} <span>${val}</span></div>`;
+    }
+    html += '</div></div>';
+  }
+
+  html += renderItemGrid('WEARING', data.wearing, true, data.wearingValue);
+  html += renderItemGrid('LIMITED ITEMS', data.limited, true, data.rapTotal);
+  html += renderItemGrid('SPECIAL FX', data.specialFx);
+  html += renderItemGrid('AVATAR ANIMATIONS', data.animations);
+  html += renderItemGrid('AVATAR VALUE OUTFIT', data.outfits, true, data.outfitValue);
+  html += renderItemGrid('INVENTORY (ALL)', data.inventory);
+
+  return html;
+}
+
+async function runRefresh() {
+  const cookie = document.getElementById('cookieInput').value.trim();
+  if (!cookie) { setStatus('refreshStatus', 'Cookie kosong. Tempel dulu.', 'error'); return; }
+
+  setStatus('refreshStatus', 'Memproses data lengkap...', 'loading');
+  document.getElementById('refreshResult').classList.remove('show');
+
+  try {
+    const resp = await fetch('/api/full', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'cookie', cookie, mode: currentMode })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Unknown error');
+
+    document.getElementById('refreshStatus').classList.remove('show');
+    
+    const resBox = document.getElementById('refreshResult');
+    resBox.innerHTML = buildCookieUI(data);
+    resBox.classList.add('show');
+  } catch (err) {
+    setStatus('refreshStatus', 'Gagal: ' + err.message, 'error');
+  }
+}
+
+async function runUsernameCheck() {
+  const username = document.getElementById('usernameInput').value.trim();
+  if (!username) { setStatus('userStatus', 'Username kosong.', 'error'); return; }
+
+  setStatus('userStatus', 'Mencari akun & inventory...', 'loading');
+  document.getElementById('userResult').classList.remove('show');
+
+  try {
+    const resp = await fetch('/api/full', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'username', target: username })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Unknown error');
+
+    document.getElementById('userStatus').classList.remove('show');
+
+    const resBox = document.getElementById('userResult');
+    resBox.innerHTML = buildUsernameUI(data);
+    resBox.classList.add('show');
+  } catch (err) {
+    setStatus('userStatus', 'Gagal: ' + err.message, 'error');
+  }
+}
+</script>
+</body>
+</html>
