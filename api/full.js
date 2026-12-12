@@ -76,28 +76,20 @@ module.exports = async (req, res) => {
       outfitValue: 0
     };
 
-    // Fungsi bantuan narik harga sekaligus banyak (Batch)
     const fetchBatchPrices = async (ids) => {
       let prices = {};
       if (!ids || ids.length === 0) return prices;
-      
       const chunks = [];
-      for (let i = 0; i < ids.length; i += 40) {
-        chunks.push(ids.slice(i, i + 40));
-      }
-
+      for (let i = 0; i < ids.length; i += 40) chunks.push(ids.slice(i, i + 40));
       await Promise.all(chunks.map(async (chunk) => {
         try {
           const dResp = await fetch('https://economy.roblox.com/v1/assets/' + chunk.join(',') + '/details');
           if (dResp.ok) {
             const dData = await dResp.json();
-            dData.forEach(p => {
-              prices[p.assetId] = p.LowestPrice || p.PriceInRobux || 0;
-            });
+            dData.forEach(p => { prices[p.assetId] = p.LowestPrice || p.PriceInRobux || 0; });
           }
         } catch (e) {}
       }));
-
       return prices;
     };
 
@@ -191,11 +183,18 @@ module.exports = async (req, res) => {
       if (av.ok) {
         const avData = await av.json();
         const validTypes = ['Hat', 'Hair', 'Face', 'Neck', 'Shoulder', 'Front', 'Back', 'Waist', 'TShirt', 'Shirt', 'Pants'];
+        
+        // FILTER FIX: PISAHIN WEARING, FX, DAN ANIMASI
         const assets = (avData.assets || []).filter(a => a.assetType && validTypes.includes(a.assetType.name));
-        const fxAssets = (avData.assets || []).filter(a => a.assetType && a.assetType.name === 'SpecialFX');
-        const animAssets = (avData.assets || []).filter(a => a.assetType && a.assetType.name.includes('Animation'));
+        
+        const fxList = (avData.assets || []).filter(a => a.assetType && (a.assetType.name === 'SpecialFX' || a.assetType.name === 'Emote'));
+        const animList = (avData.assets || []).filter(a => a.assetType && a.assetType.name.includes('Animation'));
+        const emotes = avData.emotes || []; // Ambil emote dari list emotes
 
-        const allIds = [...assets.map(a=>a.id), ...fxAssets.map(a=>a.id), ...animAssets.map(a=>a.id)];
+        // Gabungin FX dan Emote
+        const allFx = [...fxList, ...emotes];
+        
+        const allIds = [...assets.map(a=>a.id), ...allFx.map(a=>a.id), ...animList.map(a=>a.id)];
         let thumbs = {};
         if (allIds.length > 0) {
           const tr = await fetch('https://thumbnails.roblox.com/v1/assets?assetIds=' + allIds.join(',') + '&size=150x150&format=Png');
@@ -207,8 +206,8 @@ module.exports = async (req, res) => {
 
         wearingAssetIds = assets.map(a => a.id);
         result.wearing = assets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '', price: 0 }));
-        result.specialFx = fxAssets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '' }));
-        result.animations = animAssets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || 'https://via.placeholder.com/150?text=Anim' }));
+        result.specialFx = allFx.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '' }));
+        result.animations = animList.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || 'https://via.placeholder.com/150?text=Anim' }));
       }
     } catch (e) {}
 
@@ -221,7 +220,9 @@ module.exports = async (req, res) => {
        });
     }
 
+    // FIX LIMITED (Pake delay dikit biar ga diblokir pas cek Username)
     try {
+      await new Promise(r => setTimeout(r, 300)); // Jeda bentar
       const lim = await fetch('https://inventory.roblox.com/v1/users/' + userId + '/assets/collectibles?limit=100&sortOrder=Desc', { headers: invHeaders });
       if (lim.ok) {
         const limData = await lim.json();
@@ -246,6 +247,7 @@ module.exports = async (req, res) => {
       }
     } catch (e) {}
 
+    // FIX OUTFIT
     try {
       const out = await fetch('https://avatar.roblox.com/v1/users/' + userId + '/outfits?page=1&itemsPerPage=20', { headers: invHeaders });
       if (out.ok) {
