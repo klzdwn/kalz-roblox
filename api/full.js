@@ -155,6 +155,7 @@ module.exports = async (req, res) => {
 
     const invHeaders = type === 'cookie' ? headers : {};
     
+    // 1. INVENTORY
     try {
       const types = "Asset,GamePass,Badge,Hat,Hair,Face,Neck,Shoulder,Front,Back,Waist,TShirt,Shirt,Pants,Emote,Bundle";
       const inv = await fetch(`https://inventory.roblox.com/v2/users/${userId}/inventory?assetTypes=${types}&limit=100`, { headers: invHeaders });
@@ -177,6 +178,7 @@ module.exports = async (req, res) => {
       }
     } catch (e) {}
 
+    // 2. AVATAR (WEARING, FX, ANIM)
     let wearingAssetIds = [];
     try {
       const av = await fetch('https://avatar.roblox.com/v1/users/' + userId + '/avatar', { headers: invHeaders });
@@ -184,17 +186,16 @@ module.exports = async (req, res) => {
         const avData = await av.json();
         const validTypes = ['Hat', 'Hair', 'Face', 'Neck', 'Shoulder', 'Front', 'Back', 'Waist', 'TShirt', 'Shirt', 'Pants'];
         
-        // FILTER FIX: PISAHIN WEARING, FX, DAN ANIMASI
         const assets = (avData.assets || []).filter(a => a.assetType && validTypes.includes(a.assetType.name));
         
-        const fxList = (avData.assets || []).filter(a => a.assetType && (a.assetType.name === 'SpecialFX' || a.assetType.name === 'Emote'));
-        const animList = (avData.assets || []).filter(a => a.assetType && a.assetType.name.includes('Animation'));
-        const emotes = avData.emotes || []; // Ambil emote dari list emotes
+        // FIX FX: Ambil dari emotes & equippedGear
+        const emotes = avData.emotes || [];
+        const equippedGear = avData.equippedGear || [];
+        const allFx = [...emotes, ...equippedGear].filter(item => item && item.assetId);
 
-        // Gabungin FX dan Emote
-        const allFx = [...fxList, ...emotes];
+        const animList = (avData.assets || []).filter(a => a.assetType && a.assetType.name.includes('Animation'));
         
-        const allIds = [...assets.map(a=>a.id), ...allFx.map(a=>a.id), ...animList.map(a=>a.id)];
+        const allIds = [...assets.map(a=>a.id), ...allFx.map(a=>a.assetId), ...animList.map(a=>a.id)];
         let thumbs = {};
         if (allIds.length > 0) {
           const tr = await fetch('https://thumbnails.roblox.com/v1/assets?assetIds=' + allIds.join(',') + '&size=150x150&format=Png');
@@ -206,7 +207,9 @@ module.exports = async (req, res) => {
 
         wearingAssetIds = assets.map(a => a.id);
         result.wearing = assets.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '', price: 0 }));
-        result.specialFx = allFx.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || '' }));
+        
+        result.specialFx = allFx.map(a => ({ id: a.assetId, name: a.assetName || a.name || 'Special FX', image: thumbs[a.assetId] || 'https://via.placeholder.com/150?text=FX' }));
+        
         result.animations = animList.map(a => ({ id: a.id, name: a.name, image: thumbs[a.id] || 'https://via.placeholder.com/150?text=Anim' }));
       }
     } catch (e) {}
@@ -220,9 +223,9 @@ module.exports = async (req, res) => {
        });
     }
 
-    // FIX LIMITED (Pake delay dikit biar ga diblokir pas cek Username)
+    // 3. FIX LIMITED (Assets + Bundles)
     try {
-      await new Promise(r => setTimeout(r, 300)); // Jeda bentar
+      await new Promise(r => setTimeout(r, 300));
       const lim = await fetch('https://inventory.roblox.com/v1/users/' + userId + '/assets/collectibles?limit=100&sortOrder=Desc', { headers: invHeaders });
       if (lim.ok) {
         const limData = await lim.json();
@@ -245,9 +248,29 @@ module.exports = async (req, res) => {
           return { id: i.assetId, name: i.name, image: thumbs[i.assetId] || '', price: p };
         });
       }
+
+      // TAMBAHAN: Tarik Bundle (buat Limited Head/Face yang berubah jadi Bundle)
+      const bundles = await fetch(`https://inventory.roblox.com/v1/users/${userId}/bundles?limit=100`, { headers: invHeaders });
+      if (bundles.ok) {
+        const bData = await bundles.json();
+        const bItems = bData.data || [];
+        if (bItems.length > 0) {
+          const bIds = bItems.map(b => b.id);
+          const bThumb = await fetch('https://thumbnails.roblox.com/v1/bundles/thumbnails?bundleIds=' + bIds.join(',') + '&size=150x150&format=Png');
+          let bThumbs = {};
+          if (bThumb.ok) {
+            const btd = await bThumb.json();
+            btd.data.forEach(d => bThumbs[d.targetId] = d.imageUrl);
+          }
+          // Gabungin ke list limited (walau harga mungkin 0 karena API bundle gak kasih harga)
+          bItems.forEach(b => {
+             result.limited.push({ id: b.id, name: b.name, image: bThumbs[b.id] || '', price: 0, isBundle: true });
+          });
+        }
+      }
     } catch (e) {}
 
-    // FIX OUTFIT
+    // 4. OUTFIT
     try {
       const out = await fetch('https://avatar.roblox.com/v1/users/' + userId + '/outfits?page=1&itemsPerPage=20', { headers: invHeaders });
       if (out.ok) {
